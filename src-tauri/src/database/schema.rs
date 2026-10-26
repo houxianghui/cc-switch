@@ -71,7 +71,8 @@ impl Database {
             enabled_agy BOOLEAN NOT NULL DEFAULT 0,
             enabled_kimi BOOLEAN NOT NULL DEFAULT 0,
             enabled_hermes BOOLEAN NOT NULL DEFAULT 0,
-            enabled_pi BOOLEAN NOT NULL DEFAULT 0
+            enabled_pi BOOLEAN NOT NULL DEFAULT 0,
+            enabled_omp BOOLEAN NOT NULL DEFAULT 0
         )",
             [],
         )
@@ -669,13 +670,26 @@ impl Database {
                         Self::set_user_version(conn, 22)?;
                     }
                     22 => {
-                        // 上游把 v21→v22 用于 enabled_kimi，本 fork 的 v22 是双谱系收敛臂。
-                        // 两种来源都存在：上游 v22（无定时切换表）与本 fork v22（有定时切换表）。
-                        // 全部幂等重放，收敛到 v23。
-                        log::info!("迁移数据库从 v22 到 v23（补齐定时切换表与 enabled_kimi 列）");
+                        // v22 有三种来源：上游 v22（有 enabled_kimi、无定时切换表、无
+                        // enabled_omp）、本 fork v22（有定时切换表与 enabled_kimi、无
+                        // enabled_omp）。全部幂等重放（含上游 v22→v23 的 enabled_omp
+                        // 列），让两种 v22 库都收敛到完整的 v23。
+                        log::info!(
+                            "迁移数据库从 v22 到 v23（补齐定时切换表、enabled_kimi 与 enabled_omp 列）"
+                        );
                         Self::migrate_v18_to_v19(conn)?;
                         Self::ensure_kimi_columns(conn)?;
+                        Self::ensure_omp_column(conn)?;
                         Self::set_user_version(conn, 23)?;
+                    }
+                    23 => {
+                        // v23 同样有两种来源：上游 v23（有 enabled_omp、无定时切换表）和
+                        // 本 fork v23（有定时切换表）。全部幂等重放，让两种 v23 库都
+                        // 收敛到完整的 v24。
+                        log::info!("迁移数据库从 v23 到 v24（补齐定时切换表与 enabled_omp 列）");
+                        Self::migrate_v18_to_v19(conn)?;
+                        Self::ensure_omp_column(conn)?;
+                        Self::set_user_version(conn, 24)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
@@ -1836,6 +1850,20 @@ impl Database {
         Ok(())
     }
 
+    /// 补齐上游 v22→v23 引入的 `enabled_omp` 列（幂等）。
+    /// Oh My Pi：只有 MCP 存开关；Skills 的启用状态按原生目录现算（同 Pi）。
+    fn ensure_omp_column(conn: &Connection) -> Result<(), AppError> {
+        if Self::table_exists(conn, "mcp_servers")? {
+            Self::add_column_if_missing(
+                conn,
+                "mcp_servers",
+                "enabled_omp",
+                "BOOLEAN NOT NULL DEFAULT 0",
+            )?;
+        }
+        Ok(())
+    }
+
     /// 插入默认模型定价数据
     /// 格式: (model_id, display_name, input, output, cache_read, cache_creation)
     /// 注意: model_id 使用短横线格式（如 claude-haiku-4-5），与 API 返回的模型名称标准化后一致
@@ -2681,6 +2709,34 @@ impl Database {
             ("kimi-k3", "Kimi K3", "3.00", "15.00", "0.30", "3.00"),
             // Kimi For Coding 套餐里 K3 的裸名（无 kimi- 前缀），同标准 list 价
             ("k3", "Kimi K3", "3.00", "15.00", "0.30", "3.00"),
+            // 2026-10-24 官方价页：K3.1 Pro 缓存写入取默认 5 分钟档（1 小时档为 2 倍）。
+            // HighSpeed 只有输入/输出/缓存写翻倍，缓存读仍是 $0.20，别按 K2.7 的 2 倍规律改
+            (
+                "kimi-k3.1-pro",
+                "Kimi K3.1 Pro",
+                "2.00",
+                "10.00",
+                "0.20",
+                "2.00",
+            ),
+            (
+                "kimi-k3.1-pro-highspeed",
+                "Kimi K3.1 Pro HighSpeed",
+                "4.00",
+                "20.00",
+                "0.20",
+                "4.00",
+            ),
+            // Kimi Code 套餐里的裸名（无 kimi- 前缀），同标准 list 价
+            ("k3.1-pro", "Kimi K3.1 Pro", "2.00", "10.00", "0.20", "2.00"),
+            (
+                "k3.1-pro-highspeed",
+                "Kimi K3.1 Pro HighSpeed",
+                "4.00",
+                "20.00",
+                "0.20",
+                "4.00",
+            ),
             // 腾讯混元 (Tencent Hunyuan)（官方 CNY 1/4/0.25 按 1 USD ≈ 7.14 折算；Hy3 阶梯计价取最低档）
             ("hunyuan-hy3", "Hunyuan Hy3", "0.14", "0.56", "0.035", "0"),
             ("hy3", "Hunyuan Hy3", "0.14", "0.56", "0.035", "0"),
