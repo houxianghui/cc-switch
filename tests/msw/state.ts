@@ -538,10 +538,6 @@ export const listSwitchLogState = (app: AppId | undefined, limit: number) =>
     switchLog.filter((e) => !app || e.app === app).slice(0, limit),
   ) as SwitchLogEntryDto[];
 
-export const setSwitchLogState = (entries: SwitchLogEntryDto[]) => {
-  switchLog = [...entries];
-};
-
 export const getScheduleHealthState = () =>
   deepClone(scheduleHealth) as ScheduleHealthDto;
 

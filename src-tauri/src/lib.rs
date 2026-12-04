@@ -92,9 +92,9 @@ pub use grok_config::get_grok_config_path;
 pub use mcp::{import_from_claude, import_from_codex, sync_single_server_to_codex};
 pub use prompt::Prompt;
 pub use provider::{Provider, ProviderMeta};
+pub use schedule_rules::SwitchSource;
 #[doc(hidden)]
 pub use services::provider::claude_direct::settle_claude_tombstones;
-pub use schedule_rules::SwitchSource;
 pub use services::{
     profile::{ProfilePayload, ProfileScope, ProfileService, NO_ACTIVE_PROMPT},
     provider::{
