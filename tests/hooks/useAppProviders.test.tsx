@@ -7,20 +7,27 @@ const mockProviders = {
   p2: { id: "p2", name: "Provider Two" },
 } as any;
 
-vi.mock("@/lib/api", () => ({
-  providersApi: {
-    getAll: vi.fn(async (app: string) => (app === "claude" ? mockProviders : {})),
-    getCurrent: vi.fn(async () => "p1"),
-  },
+const providersApiMock = vi.hoisted(() => ({
+  getAll: vi.fn(async (app: string) => (app === "claude" ? mockProviders : {})),
+  getCurrent: vi.fn(async () => "p1"),
+}));
+
+// queries.ts imports the wrapper from "@/lib/api/providers" directly, so mock that path.
+vi.mock("@/lib/api/providers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/providers")>()),
+  providersApi: providersApiMock,
 }));
 
 import { useAppProviders } from "@/hooks/useAppProviders";
 import { useProvidersQuery } from "@/lib/query/queries";
 
-const qc = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
-const wrap = (client: QueryClient) => ({ children }: { children: React.ReactNode }) => (
-  <QueryClientProvider client={client}>{children}</QueryClientProvider>
-);
+const qc = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const wrap =
+  (client: QueryClient) =>
+  ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
 
 describe("useAppProviders", () => {
   beforeEach(() => {
@@ -41,9 +48,12 @@ describe("useAppProviders", () => {
   // this hook read that wrapper and reported every provider as missing.
   it("resolves providers when useProvidersQuery already populated the cache", async () => {
     const client = qc();
-    const { result: listResult } = renderHook(() => useProvidersQuery("claude"), {
-      wrapper: wrap(client),
-    });
+    const { result: listResult } = renderHook(
+      () => useProvidersQuery("claude"),
+      {
+        wrapper: wrap(client),
+      },
+    );
     await waitFor(() => expect(listResult.current.isSuccess).toBe(true));
 
     const { result } = renderHook(() => useAppProviders("claude"), {
@@ -57,9 +67,12 @@ describe("useAppProviders", () => {
 
   it("does not report a provider as missing after the list query resolves", async () => {
     const client = qc();
-    const { result: listResult } = renderHook(() => useProvidersQuery("claude"), {
-      wrapper: wrap(client),
-    });
+    const { result: listResult } = renderHook(
+      () => useProvidersQuery("claude"),
+      {
+        wrapper: wrap(client),
+      },
+    );
     await waitFor(() => expect(listResult.current.isSuccess).toBe(true));
 
     const { result } = renderHook(() => useAppProviders("claude"), {
@@ -68,7 +81,8 @@ describe("useAppProviders", () => {
     await waitFor(() => expect(result.current.isPending).toBe(false));
 
     // This is exactly what RuleCard computes.
-    const providerMissing = !result.current.isPending && !result.current.data?.p1;
+    const providerMissing =
+      !result.current.isPending && !result.current.data?.p1;
     expect(providerMissing).toBe(false);
   });
 });

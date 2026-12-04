@@ -416,6 +416,7 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_config::AppType;
 
     fn sample_windows() -> Vec<TimeWindow> {
         vec![TimeWindow {
@@ -566,21 +567,34 @@ mod tests {
                 note: None,
             })
             .unwrap();
-        let n = db.delete_provider_cascading_rules("claude", "p1").unwrap();
+        let n = db
+            .delete_provider_cascading_rules(&AppType::Claude, "p1")
+            .unwrap();
         assert_eq!(n, 2);
         let list = db.list_schedule_rules(Some("claude")).unwrap();
         assert!(list.is_empty());
-        assert!(db.get_provider_by_id("p1", "claude").unwrap().is_none());
-        assert!(db.get_provider_by_id("p2", "claude").unwrap().is_some());
+        assert!(db
+            .get_provider_by_id("p1", &AppType::Claude)
+            .unwrap()
+            .is_none());
+        assert!(db
+            .get_provider_by_id("p2", &AppType::Claude)
+            .unwrap()
+            .is_some());
     }
 
     #[test]
     fn delete_provider_cascading_rules_with_no_rules_still_deletes_provider() {
         let db = db();
         insert_provider(&db, "claude", "p1");
-        let n = db.delete_provider_cascading_rules("claude", "p1").unwrap();
+        let n = db
+            .delete_provider_cascading_rules(&AppType::Claude, "p1")
+            .unwrap();
         assert_eq!(n, 0);
-        assert!(db.get_provider_by_id("p1", "claude").unwrap().is_none());
+        assert!(db
+            .get_provider_by_id("p1", &AppType::Claude)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -598,13 +612,13 @@ mod tests {
         .unwrap();
 
         let cascaded = db
-            .delete_provider_cascading_rules("claude", "universal-claude-u1")
+            .delete_provider_cascading_rules(&AppType::Claude, "universal-claude-u1")
             .unwrap();
 
         assert_eq!(cascaded, 1);
         assert!(db.list_schedule_rules(Some("claude")).unwrap().is_empty());
         assert!(db
-            .get_provider_by_id("universal-claude-u1", "claude")
+            .get_provider_by_id("universal-claude-u1", &AppType::Claude)
             .unwrap()
             .is_none());
     }
@@ -633,8 +647,14 @@ mod tests {
         let rules = db.list_schedule_rules(Some("claude")).unwrap();
         assert_eq!(rules.len(), 2, "a rename must not drop the user's rules");
         assert!(rules.iter().all(|r| r.provider_id == "p1-new"));
-        assert!(db.get_provider_by_id("p1", "claude").unwrap().is_none());
-        assert!(db.get_provider_by_id("p1-new", "claude").unwrap().is_some());
+        assert!(db
+            .get_provider_by_id("p1", &AppType::Claude)
+            .unwrap()
+            .is_none());
+        assert!(db
+            .get_provider_by_id("p1-new", &AppType::Claude)
+            .unwrap()
+            .is_some());
     }
 
     #[test]

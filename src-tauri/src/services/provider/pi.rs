@@ -20,7 +20,7 @@ pub(super) fn list(state: &AppState) -> Result<IndexMap<String, Provider>, AppEr
             log::warn!("Failed to read Pi providers; showing saved catalog: {error}");
         }
     }
-    state.db.get_all_providers(PI_APP)
+    Ok(state.db.get_provider_rows(&AppType::Pi)?.readable)
 }
 
 pub(super) fn import_from_live(state: &AppState) -> Result<usize, AppError> {
@@ -44,7 +44,7 @@ pub(super) fn add(
 
     if state
         .db
-        .get_provider_by_id(&provider.id, app_type.as_str())?
+        .get_provider_by_id(&provider.id, &app_type)?
         .is_some()
     {
         return Err(AppError::InvalidInput(format!(
@@ -66,7 +66,7 @@ pub(super) fn add(
         false
     };
 
-    if let Err(error) = state.db.save_provider(app_type.as_str(), &provider) {
+    if let Err(error) = state.db.save_provider(&app_type, &provider) {
         if native_inserted {
             if let Err(rollback) = crate::pi_config::remove_pi_provider_if_matches(
                 &provider.id,
@@ -98,19 +98,16 @@ pub(super) fn update_usage_script(
         futures::executor::block_on(state.proxy_service.lock_switch_for_app(app_type.as_str()));
     super::validate_usage_script(&script)?;
 
-    let mut provider = state
-        .db
-        .get_provider_by_id(id, app_type.as_str())?
-        .ok_or_else(|| {
-            AppError::InvalidInput(format!("{} provider '{id}' not found", app_type.as_str()))
-        })?;
+    let mut provider = state.db.get_provider_by_id(id, &app_type)?.ok_or_else(|| {
+        AppError::InvalidInput(format!("{} provider '{id}' not found", app_type.as_str()))
+    })?;
     provider
         .meta
         .get_or_insert_with(ProviderMeta::default)
         .usage_script = Some(script);
     strip_unsupported_pi_metadata(&mut provider);
     ProviderService::normalize_usage_script_credential_overrides(&app_type, &mut provider);
-    state.db.save_provider(app_type.as_str(), &provider)?;
+    state.db.save_provider(&app_type, &provider)?;
     Ok(true)
 }
 
@@ -131,7 +128,7 @@ pub(super) fn update(
 
     state
         .db
-        .get_provider_by_id(&original_id, app_type.as_str())?
+        .get_provider_by_id(&original_id, &app_type)?
         .ok_or_else(|| AppError::InvalidInput(format!("Pi provider '{original_id}' not found")))?;
     strip_unsupported_pi_metadata(&mut provider);
     ProviderService::validate_provider_settings(&app_type, &provider)?;
@@ -139,7 +136,7 @@ pub(super) fn update(
 
     let previous_native =
         crate::pi_config::replace_pi_provider_if_present(&original_id, &provider.settings_config)?;
-    if let Err(error) = state.db.save_provider(app_type.as_str(), &provider) {
+    if let Err(error) = state.db.save_provider(&app_type, &provider) {
         if let Some(previous_native) = previous_native.as_ref() {
             if let Err(rollback) = crate::pi_config::replace_pi_provider(
                 &original_id,
@@ -160,7 +157,7 @@ pub(super) fn delete(state: &AppState, id: &str) -> Result<usize, AppError> {
     let app_type = AppType::Pi;
     let _guard =
         futures::executor::block_on(state.proxy_service.lock_switch_for_app(app_type.as_str()));
-    let Some(_) = state.db.get_provider_by_id(id, app_type.as_str())? else {
+    let Some(_) = state.db.get_provider_by_id(id, &app_type)? else {
         return Ok(0);
     };
     // Delete is intentionally keyed by provider ID. Once the user confirms
@@ -168,10 +165,7 @@ pub(super) fn delete(state: &AppState, id: &str) -> Result<usize, AppError> {
     // intent; the latest native value is retained only for rollback.
     let removed = crate::pi_config::remove_pi_provider(id)?;
 
-    match state
-        .db
-        .delete_provider_cascading_rules(app_type.as_str(), id)
-    {
+    match state.db.delete_provider_cascading_rules(&app_type, id) {
         Ok(cascaded) => Ok(cascaded),
         Err(error) => {
             if let Some(removed) = removed.as_ref() {
@@ -193,14 +187,14 @@ pub(super) fn remove(state: &AppState, id: &str) -> Result<(), AppError> {
         futures::executor::block_on(state.proxy_service.lock_switch_for_app(app_type.as_str()));
     let provider = state
         .db
-        .get_provider_by_id(id, app_type.as_str())?
+        .get_provider_by_id(id, &app_type)?
         .ok_or_else(|| AppError::InvalidInput(format!("Pi provider '{id}' not found")))?;
     let Some(removed) = crate::pi_config::remove_pi_provider(id)? else {
         return Ok(());
     };
     let mut synced = provider;
     merge_native_config(&mut synced, removed.clone());
-    if let Err(error) = state.db.save_provider(app_type.as_str(), &synced) {
+    if let Err(error) = state.db.save_provider(&app_type, &synced) {
         if let Err(rollback) = crate::pi_config::restore_pi_provider_if_missing(id, &removed) {
             return Err(AppError::Config(format!(
                 "failed to preserve Pi provider before removal: {error}; native rollback failed: {rollback}"
@@ -217,13 +211,13 @@ pub(super) fn enable(state: &AppState, id: &str) -> Result<SwitchResult, AppErro
         futures::executor::block_on(state.proxy_service.lock_switch_for_app(app_type.as_str()));
     let provider = state
         .db
-        .get_provider_by_id(id, app_type.as_str())?
+        .get_provider_by_id(id, &app_type)?
         .ok_or_else(|| AppError::InvalidInput(format!("Pi provider '{id}' not found")))?;
 
     if let Some(native) = crate::pi_config::read_pi_native_provider(id)? {
         let mut synced = provider;
         merge_native_config(&mut synced, native);
-        state.db.save_provider(app_type.as_str(), &synced)?;
+        state.db.save_provider(&app_type, &synced)?;
         return Ok(SwitchResult::default());
     }
 
@@ -236,7 +230,7 @@ fn sync_native_locked(
     state: &AppState,
     native: &IndexMap<String, Value>,
 ) -> Result<usize, AppError> {
-    let saved = state.db.get_all_providers(PI_APP)?;
+    let saved = state.db.get_all_providers(&AppType::Pi)?;
     let mut changed = 0;
 
     for (id, config) in native {
@@ -256,7 +250,7 @@ fn sync_native_locked(
             continue;
         }
 
-        state.db.save_provider(PI_APP, &provider)?;
+        state.db.save_provider(&AppType::Pi, &provider)?;
         changed += 1;
     }
 
@@ -379,7 +373,7 @@ mod tests {
 
         let saved = state
             .db
-            .get_provider_by_id("cc-switch-test", "pi")
+            .get_provider_by_id("cc-switch-test", &AppType::Pi)
             .unwrap()
             .unwrap();
         let meta = saved.meta.unwrap_or_default();
@@ -390,13 +384,7 @@ mod tests {
         assert_eq!(meta.custom_user_agent, None);
         assert_eq!(meta.is_partner, Some(true));
 
-        ProviderService::switch_with_source(
-            &state,
-            AppType::Pi,
-            "cc-switch-test",
-            crate::schedule_rules::SwitchSource::Manual,
-        )
-        .expect("enable provider");
+        ProviderService::switch(&state, AppType::Pi, "cc-switch-test").expect("enable provider");
         assert!(crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
 
         ProviderService::remove_from_live_config(&state, AppType::Pi, "cc-switch-test")
@@ -404,7 +392,7 @@ mod tests {
         assert!(!crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
         assert!(state
             .db
-            .get_provider_by_id("cc-switch-test", "pi")
+            .get_provider_by_id("cc-switch-test", &AppType::Pi)
             .unwrap()
             .is_some());
     }
@@ -430,18 +418,12 @@ mod tests {
             .expect("global default must not block removal");
         assert!(!crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
 
-        ProviderService::switch_with_source(
-            &state,
-            AppType::Pi,
-            "cc-switch-test",
-            crate::schedule_rules::SwitchSource::Manual,
-        )
-        .expect("re-enable provider");
+        ProviderService::switch(&state, AppType::Pi, "cc-switch-test").expect("re-enable provider");
         ProviderService::delete(&state, AppType::Pi, "cc-switch-test")
             .expect("global default must not block deletion");
         assert!(state
             .db
-            .get_provider_by_id("cc-switch-test", "pi")
+            .get_provider_by_id("cc-switch-test", &AppType::Pi)
             .unwrap()
             .is_none());
         assert_eq!(
@@ -478,16 +460,11 @@ mod tests {
         ProviderService::list(&state, AppType::Pi).expect("import explicit provider");
         ProviderService::remove_from_live_config(&state, AppType::Pi, "anthropic")
             .expect("remove explicit provider");
-        ProviderService::switch_with_source(
-            &state,
-            AppType::Pi,
-            "anthropic",
-            crate::schedule_rules::SwitchSource::Manual,
-        )
-        .expect("enable explicit provider");
+        ProviderService::switch(&state, AppType::Pi, "anthropic")
+            .expect("enable explicit provider");
         let mut edited = state
             .db
-            .get_provider_by_id("anthropic", PI_APP)
+            .get_provider_by_id("anthropic", &AppType::Pi)
             .expect("read provider")
             .expect("provider");
         edited.settings_config["anotherField"] = json!(true);
@@ -520,7 +497,7 @@ mod tests {
         ProviderService::add(&state, AppType::Pi, input("model-a"), true).expect("add provider");
         let saved = state
             .db
-            .get_provider_by_id("cc-switch-test", "pi")
+            .get_provider_by_id("cc-switch-test", &AppType::Pi)
             .unwrap()
             .unwrap();
         let mut external = saved.settings_config.clone();
@@ -538,7 +515,7 @@ mod tests {
         assert!(!crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
         let preserved = state
             .db
-            .get_provider_by_id("cc-switch-test", "pi")
+            .get_provider_by_id("cc-switch-test", &AppType::Pi)
             .unwrap()
             .unwrap();
         assert_eq!(preserved.name, "External edit");
@@ -685,20 +662,15 @@ mod tests {
         assert_eq!(
             state
                 .db
-                .get_provider_by_id("cc-switch-test", PI_APP)
+                .get_provider_by_id("cc-switch-test", &AppType::Pi)
                 .expect("read saved provider")
                 .expect("saved provider")
                 .settings_config,
             minimal
         );
 
-        ProviderService::switch_with_source(
-            &state,
-            AppType::Pi,
-            "cc-switch-test",
-            crate::schedule_rules::SwitchSource::Manual,
-        )
-        .expect("restore the complete native node");
+        ProviderService::switch(&state, AppType::Pi, "cc-switch-test")
+            .expect("restore the complete native node");
         assert_eq!(
             crate::pi_config::read_pi_native_provider("cc-switch-test")
                 .expect("read restored provider"),
@@ -761,13 +733,8 @@ mod tests {
         copy.name = "Test provider copy".to_string();
 
         ProviderService::add(&state, AppType::Pi, copy, false).expect("save copied provider");
-        ProviderService::switch_with_source(
-            &state,
-            AppType::Pi,
-            "cc-switch-test-copy",
-            crate::schedule_rules::SwitchSource::Manual,
-        )
-        .expect("enable copied provider");
+        ProviderService::switch(&state, AppType::Pi, "cc-switch-test-copy")
+            .expect("enable copied provider");
         let providers = ProviderService::list(&state, AppType::Pi).expect("sync providers");
 
         assert_eq!(providers["cc-switch-test-copy"].name, "Test provider copy");
@@ -809,7 +776,7 @@ mod tests {
         assert!(error.to_string().contains("already exists in models.json"));
         assert!(state
             .db
-            .get_provider_by_id("cc-switch-test-copy", PI_APP)
+            .get_provider_by_id("cc-switch-test-copy", &AppType::Pi)
             .expect("read saved provider")
             .is_none());
         assert!(crate::pi_config::pi_provider_exists("cc-switch-test-copy")
@@ -867,7 +834,7 @@ mod tests {
         assert_eq!(
             state
                 .db
-                .get_provider_by_id("cc-switch-test", "pi")
+                .get_provider_by_id("cc-switch-test", &AppType::Pi)
                 .unwrap()
                 .unwrap()
                 .settings_config["models"][0]["contextWindow"]
@@ -889,7 +856,7 @@ mod tests {
             .expect("selection is unrelated to adding a provider");
         assert!(state
             .db
-            .get_provider_by_id("cc-switch-test", "pi")
+            .get_provider_by_id("cc-switch-test", &AppType::Pi)
             .unwrap()
             .is_some());
         assert!(crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());
@@ -900,13 +867,7 @@ mod tests {
 
         ProviderService::remove_from_live_config(&state, AppType::Pi, "cc-switch-test")
             .expect("global selection is advisory for removal");
-        ProviderService::switch_with_source(
-            &state,
-            AppType::Pi,
-            "cc-switch-test",
-            crate::schedule_rules::SwitchSource::Manual,
-        )
-        .expect("re-enable provider");
+        ProviderService::switch(&state, AppType::Pi, "cc-switch-test").expect("re-enable provider");
         ProviderService::delete(&state, AppType::Pi, "cc-switch-test")
             .expect("global selection is advisory for deletion");
         assert!(!crate::pi_config::pi_provider_exists("cc-switch-test").unwrap());

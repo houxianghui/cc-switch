@@ -217,12 +217,16 @@ impl ScheduleService {
     }
 
     fn redact_for_app(&self, app: &str, text: &str) -> String {
-        let secrets: Vec<String> = match self.db.get_all_providers(app) {
-            Ok(providers) => providers
+        let app_type = AppType::from_str(app).ok();
+        let secrets: Vec<String> = match app_type
+            .map(|app_type| self.db.get_all_providers(&app_type))
+            .transpose()
+        {
+            Ok(Some(providers)) => providers
                 .values()
                 .flat_map(|p| secret_values(&p.settings_config))
                 .collect(),
-            Err(_) => Vec::new(),
+            _ => Vec::new(),
         };
         crate::redact_known_secrets_strict(text, &secrets)
     }
@@ -317,10 +321,14 @@ impl ScheduleService {
     /// Human-readable provider name for tray labels, falling back to the id when the
     /// provider was deleted out from under a rule.
     fn provider_label(&self, app: &str, provider_id: &str) -> String {
-        self.db
-            .get_provider_name(provider_id, app)
+        AppType::from_str(app)
             .ok()
-            .flatten()
+            .and_then(|app_type| {
+                self.db
+                    .get_provider_name(provider_id, app_type.as_str())
+                    .ok()
+                    .flatten()
+            })
             .unwrap_or_else(|| provider_id.to_string())
     }
 
@@ -789,7 +797,7 @@ mod tests {
 
         // The user manually picks p2 inside the window — this is what
         // ProviderService::switch commits for SwitchSource::Manual.
-        db.set_current_provider("claude", "p2").unwrap();
+        db.set_current_provider(&AppType::Claude, "p2").unwrap();
         db.update_app_schedule_state_manual("claude", &Local::now().to_rfc3339())
             .unwrap();
 
@@ -812,7 +820,7 @@ mod tests {
 
         // No rules at all — the fallback is the whole schedule.
         db.set_fallback_provider("claude", Some("p1")).unwrap();
-        db.set_current_provider("claude", "p2").unwrap();
+        db.set_current_provider(&AppType::Claude, "p2").unwrap();
         db.update_app_schedule_state_manual("claude", &Local::now().to_rfc3339())
             .unwrap();
 
@@ -881,7 +889,7 @@ mod tests {
         let (start, end) = wide_window_around_now();
         db.create_schedule_rule(&rule_req("claude", "p1", all_dow(), start, end))
             .unwrap();
-        db.set_current_provider("claude", "p1").unwrap();
+        db.set_current_provider(&AppType::Claude, "p1").unwrap();
 
         let report = svc.evaluate_for_app("claude").await.unwrap();
         assert!(
@@ -907,7 +915,7 @@ mod tests {
         assert!(svc.evaluate_for_app("opencode").await.unwrap().fired);
         // OpenCode is additive-mode: a real switch leaves `is_current` unset, so the
         // switch-log row is the only trace of the fire. The stub closure matches that.
-        assert_eq!(db.get_current_provider("opencode").unwrap(), None);
+        assert_eq!(db.get_current_provider(&AppType::OpenCode).unwrap(), None);
         assert_eq!(switch_log_count(&db, "opencode"), 1);
 
         let report = svc.evaluate_for_app("opencode").await.unwrap();
@@ -1019,7 +1027,7 @@ mod tests {
             "claude",
             &(now - chrono::Duration::days(7)).to_rfc3339(),
         );
-        db.set_current_provider("claude", "p2").unwrap();
+        db.set_current_provider(&AppType::Claude, "p2").unwrap();
         db.update_app_schedule_state_manual(
             "claude",
             &(now - chrono::Duration::days(1)).to_rfc3339(),
@@ -1265,7 +1273,8 @@ mod tests {
         insert_provider(&db, "claude", "direct-other");
         // The direct pointer sits on a *different* provider than the proxy route, which is
         // exactly the state a proxy-mode switch leaves behind (it re-routes, never re-points).
-        db.set_current_provider("claude", "direct-other").unwrap();
+        db.set_current_provider(&AppType::Claude, "direct-other")
+            .unwrap();
         let fired: FiredLog = Arc::new(Mutex::new(Vec::new()));
         let svc = make_svc(db.clone(), fired.clone());
 
@@ -1289,7 +1298,8 @@ mod tests {
         let db = Arc::new(Database::memory().unwrap());
         insert_provider(&db, "claude", "route-proxy");
         insert_provider(&db, "claude", "rule-target");
-        db.set_current_provider("claude", "route-proxy").unwrap();
+        db.set_current_provider(&AppType::Claude, "route-proxy")
+            .unwrap();
         let fired: FiredLog = Arc::new(Mutex::new(Vec::new()));
         let svc = make_svc(db.clone(), fired.clone());
 

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import i18n from "i18next";
 import { AddEditRuleDialog } from "@/components/schedule/AddEditRuleDialog";
-import { APP_IDS } from "@/config/appConfig";
+import { APP_IDS } from "@/config/appSpecs";
 import type { ScheduleRuleDto } from "@/lib/api/schedule";
 
 const mutations = vi.hoisted(() => ({

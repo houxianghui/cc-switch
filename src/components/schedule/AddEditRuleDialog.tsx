@@ -28,7 +28,7 @@ import {
   useCreateScheduleRule,
   useUpdateScheduleRule,
 } from "@/hooks/useScheduleRules";
-import { APP_IDS } from "@/config/appConfig";
+import { APP_IDS } from "@/config/appSpecs";
 import type { NewScheduleRuleDto, ScheduleRuleDto } from "@/lib/api/schedule";
 import type { AppId } from "@/lib/api";
 
