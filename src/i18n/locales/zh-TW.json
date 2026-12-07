@@ -55,7 +55,7 @@
     "title": "歡迎使用 CC Switch",
     "bodyDefault": "CC Switch 可以協助您在 Claude Code、Codex、Gemini CLI 等 AI 程式設計工具的多個供應商之間一鍵切換，並統一管理 MCP、Skills、外掛與歷史工作階段。",
     "bodyBackup": "如果您之前已經設定過這些工具，CC Switch 已自動將現有設定儲存為名為「default」的供應商，可以放心試用，原有設定不會遺失。",
-    "bodyOfficial": "清單中還預設了「官方 (Official)」供應商，隨時可切換回官方設定；每次切換前 CC Switch 都會先把目前設定自動備份到 default，可以放心來回切換。"
+    "bodyOfficial": "清單中還預設了「官方 (Official)」供應商，隨時可切換回官方設定。切換時 CC Switch 只改位址、Key、模型這幾項，你在設定檔裡的其他設定都會保留，可以放心來回切換。"
   },
   "tutorial": {
     "open": "使用教學",
@@ -71,8 +71,8 @@
     },
     "providers": {
       "title": "切換與管理供應商",
-      "body": "每張卡片是一個供應商。點擊卡片右側的操作圖示（如「切換 ▶」或「啟用」）即可寫入這個應用的設定檔；系統匣選單裡也能快速切換。",
-      "empty": "這個應用還沒有供應商。可以先點擊下方的「匯入目前設定」或「新增供應商」建立第一張卡片，之後在卡片右側即可一鍵切換或啟用。"
+      "body": "每張卡片是一個供應商。點卡片右側的「切換」就會寫入這個應用的設定檔；能同時使用多家供應商的應用（如 OpenCode）按鈕則是「加入」和「移除」。系統匣選單裡也能快速切換。",
+      "empty": "這個應用還沒有供應商。可以先點擊下方的「匯入目前設定」或「新增供應商」建立第一張卡片，之後點卡片右側的「切換」或「加入」即可使用。"
     },
     "add": {
       "title": "新增供應商",
@@ -1090,7 +1090,12 @@
           "xfce4Terminal": "Xfce4 Terminal",
           "alacritty": "Alacritty",
           "kitty": "Kitty",
-          "ghostty": "Ghostty"
+          "ghostty": "Ghostty",
+          "ptyxis": "Ptyxis",
+          "gnomeConsole": "GNOME Console",
+          "terminator": "Terminator",
+          "wezterm": "WezTerm",
+          "foot": "foot"
         }
       }
     },
@@ -1107,6 +1112,7 @@
     "hermesConfigDirDescription": "覆寫 Hermes 設定目錄 (config.yaml)。",
     "piConfigDirDescription": "覆寫 Pi 設定目錄（models.json、指示檔案、提示、Skills 與工作階段）。",
     "browsePlaceholderClaude": "例如：/home/<您的帳號>/.claude",
+    "browsePlaceholderClaudeDesktop": "例如：/home/<您的帳號>/.config/Claude-3p/configLibrary",
     "browsePlaceholderCodex": "例如：/home/<您的帳號>/.codex",
     "browsePlaceholderGemini": "例如：/home/<您的帳號>/.gemini",
     "browsePlaceholderGrok": "例如：/home/<您的帳號>/.grok",
@@ -1114,9 +1120,16 @@
     "browsePlaceholderOpenclaw": "例如：/home/<您的帳號>/.openclaw",
     "browsePlaceholderHermes": "例如：/home/<您的帳號>/.hermes",
     "browsePlaceholderPi": "例如：/home/<您的帳號>/.pi/agent",
+    "browsePlaceholderMcode": "例如：/home/<您的帳號>/.minimax",
+    "browsePlaceholderKimi": "例如：/home/<您的帳號>/.kimi-code",
     "browsePlaceholderOmp": "例如：/home/<您的帳號>/.omp/agent",
     "browsePlaceholderDsh": "例如：/home/<您的帳號>/.dsh",
+    "browsePlaceholderAgy": "例如：/home/<您的帳號>/.gemini",
+    "browsePlaceholderCopilot": "例如：/home/<您的帳號>/.copilot",
+    "browsePlaceholderWorkbuddy": "例如：/home/<您的帳號>/.workbuddy",
+    "browsePlaceholderCodebuddy": "例如：/home/<您的帳號>/.codebuddy",
     "browsePlaceholderZcode": "例如：/home/<您的帳號>/.zcode",
+    "browsePlaceholderQoder": "例如：/home/<您的帳號>/.qoder",
     "browseDirectory": "瀏覽目錄",
     "resetDefault": "還原預設目錄（需儲存後生效）",
     "checkForUpdates": "檢查更新",
@@ -2378,6 +2391,9 @@
     "reasoningModeHint": "上游 Chat 介面能開關 thinking 時開啟，Kimi、GLM、Qwen 等通常屬於這一類。",
     "reasoningEffortToggle": "支援思考等級",
     "reasoningEffortHint": "上游支援 low/high/max 等思考深度時開啟。會同時開啟思考模式，並把 Codex 的 reasoning.effort 轉成上游 Chat 參數。",
+    "thinkingParamLabel": "思考開關欄位",
+    "thinkingParamHint": "用哪個請求欄位告訴上游開 / 關思考。上游只認 reasoning_effort、不認 thinking 欄位時選「不傳送」。",
+    "thinkingParamNone": "不傳送",
     "reasoningGroupTitle": "思考能力",
     "keyFieldsHint": "位址、Key、模型、推理檔位、上下文視窗和相容開關隨供應商切換；其餘是 Codex 全域設定，儲存後對所有供應商生效。",
     "inactiveFieldsHint": "這些是舊版存進卡裡的設定，現在切換不會寫出去。點一下複製 TOML，需要時貼到上方。",
@@ -4475,12 +4491,12 @@
     "geminiFlash": "Flash",
     "geminiFlashLite": "Flash Lite",
     "agyGemini": "Gemini",
-    "agyThirdParty": "Claude/GPT",
+    "agyThirdParty": "Claude",
     "agyGeminiFiveHour": "Gemini 5 小時",
     "agyGeminiWeekly": "Gemini 每週",
     "agyGeminiArgonWeekly": "Argon 每週",
-    "agyThirdPartyFiveHour": "Claude/GPT 5 小時",
-    "agyThirdPartyWeekly": "Claude/GPT 每週",
+    "agyThirdPartyFiveHour": "Claude 5 小時",
+    "agyThirdPartyWeekly": "Claude 每週",
     "weeklyLimit": "每週",
     "monthly": "每月",
     "kimiMonthlyTotal": "月總額度",
@@ -4612,6 +4628,7 @@
     "desktopConnected": "已接入",
     "desktopNotConnected": "未接入",
     "newVersion": "有新版本 {{version}}",
+    "notDetected": "未偵測到",
     "notRunnable": "無法執行",
     "updateNeedsNode": "新版本 {{version}} 需要 Node {{required}}，這處安裝用的是 Node {{current}}，需要先升級 Node。",
     "otherInstalls": "另有 {{count}} 處安裝",
@@ -5573,7 +5590,7 @@
     },
     "autoQuota": {
       "title": "自動查詢額度",
-      "description": "關掉後，官方帳號的額度只在你點重新整理時查詢，開啟授權中心、卡片定時重新整理和懸停系統匣都不會自動去查。DeepSeek 帳號的餘額和登入狀態一起顯示，不受這個開關影響。"
+      "description": "關掉後，官方帳號的額度只在你點重新整理時查詢，開啟授權中心、卡片定時重新整理和懸停系統匣都不會自動去查。"
     }
   },
   "kimi": {
@@ -5805,11 +5822,8 @@
     "accountCount": "已儲存 {{count}} 個帳號",
     "accountManagedByQoder": "請在授權中心管理或刪除此帳號。",
     "addAccount": "新增帳號",
-    "addModel": "新增模型",
     "apiKeyHint": "本地免认证服务可留空，也支持 ${ENV_NAME} 环境变量引用。",
     "authType": "认证方式",
-    "autoModel": "自動選擇（Qoder 內建）",
-    "baseUrl": "API 地址",
     "chinaEdition": "國內版",
     "collectAccount": "收錄到 CC Switch",
     "contextWindow": "上下文長度",
@@ -5818,15 +5832,10 @@
     "deleteAccountConfirm": "確定從 CC Switch 移除帳號「{{name}}」？只刪除 CC Switch 儲存的登入資訊，不會登出 Qoder，其他帳號和供應商設定保留。",
     "deleteAccountTitle": "移除 Qoder 帳號",
     "deleteCurrentAccountConfirm": "確定從 CC Switch 移除目前帳號「{{name}}」？只刪除 CC Switch 儲存的登入資訊，Qoder 仍保持此帳號登入，其他帳號和供應商設定保留。",
-    "deleteProviderDescription": "删除“{{name}}”及其模型。若当前使用此供应商，默认模型将切回自动选择。",
-    "deleteProviderTitle": "删除供应商",
     "deleteSessionHint": "請在 Qoder CLI 中刪除工作階段，以同時更新工作階段狀態和歷史。",
-    "duplicateProvider": "该供应商 ID 已存在",
     "edition": "Qoder 版本",
     "editionHint": "目前管理{{edition}}帳號，可在「應用」頁切換版本。",
-    "editProviderTitle": "編輯供應商",
     "globalEdition": "國際版",
-    "imported": "已讀取 Qoder 目前的自訂供應商設定",
     "invalidProviderId": "以字母或数字开头，只能包含字母、数字、点、下划线和连字符，不能使用保留名称。",
     "loggedInAs": "已登入：{{name}}",
     "loginBrowserFailed": "無法開啟瀏覽器，請點擊下方按鈕重試。",
@@ -5838,22 +5847,10 @@
     "loginWithBrowser": "登入 Qoder",
     "manageAccounts": "管理帳號",
     "maxOutputTokens": "最大輸出 Token",
-    "modelId": "模型 ID",
-    "modelName": "显示名称",
-    "modelNumber": "模型 {{number}}",
-    "models": "模型清單",
-    "nothingToImport": "目前沒有可匯入的自訂供應商，請點選「新增供應商」。",
     "officialAccount": "Qoder 官方帳號",
     "officialAccountCn": "Qoder 國內版官方帳號",
-    "protocol": "API 协议",
     "providerDefaultModel": "供应商默认模型",
-    "providerId": "供應商 ID",
-    "providerName": "供應商名稱",
     "refreshAccounts": "重新整理 Qoder 帳號",
-    "removeModel": "移除模型 {{number}}",
-    "saved": "Qoder 模型設定已儲存",
-    "selectModelAction": "選擇預設模型",
-    "selectModelPlaceholder": "选择模型",
     "signedIn": "已登入",
     "signedOut": "尚未登入",
     "signInAgain": "重新登入",
@@ -5866,7 +5863,23 @@
     "uncollectedLogin": "Qoder 目前登入的 {{name}} 尚未收錄到 CC Switch",
     "uncollectedLoginHint": "CC Switch 不會自動收錄 Qoder 的登入。收錄後即可在這裡切換帳號。",
     "useAccount": "使用此帳號",
-    "useAfterSave": "保存后将此供应商的默认模型设为当前模型",
-    "vision": "圖片輸入"
+    "vision": "圖片輸入",
+    "configJsonSchema": "設定必須是 JSON 物件",
+    "modelSelectionHint": "這些模型會出現在 Qoder 的 /model 清單中。在「更多」選單中選擇「設為預設」，即可挑選 Qoder 的預設模型。",
+    "officialCardManaged": "此卡片代表授權中心中的 Qoder 帳號。請在那裡登入並移除帳號。",
+    "providerDefaultModelHint": "在「更多」選單中未選擇模型、直接將此供應商設為預設時使用。",
+    "empty": {
+      "title": "尚無 Qoder 供應商",
+      "description": "新增的供應商會寫入目前 Qoder 版本的 settings.json。在授權中心登入後，官方帳號會顯示在這裡。"
+    },
+    "official": {
+      "accountMissing": "此帳號已不在授權中心中",
+      "added": "已新增 {{name}}。Qoder 現在使用此帳號",
+      "adding": "新增中…",
+      "collectFirst": "Qoder 目前以 {{name}} 登入，尚未儲存。切換會覆寫該登入，請先在授權中心儲存。",
+      "removeHint": "Qoder 一次只能登入一個帳號。新增另一張官方卡片即可切換",
+      "statusLoading": "正在載入帳號…"
+    },
+    "useAfterSave": "儲存後使用此供應商的預設模型"
   }
 }
