@@ -1,13 +1,6 @@
 export type { AppId } from "./types";
 export { piApi } from "./pi";
 export { providersApi, universalProvidersApi } from "./providers";
-export { providerMigrationApi } from "./providerMigration";
-export type {
-  MigrationPlan,
-  MigrationRequest,
-  MigrationResult,
-  MigrationTargetInput,
-} from "./providerMigration";
 export { settingsApi } from "./settings";
 export { backupsApi } from "./settings";
 export { profilesApi } from "./profiles";
