@@ -21,6 +21,7 @@ mod mcp_commands;
 mod profile_roundtrip;
 mod prompt_live_sync;
 mod provider_commands;
+mod provider_migration;
 mod provider_service;
 mod proxy_commands;
 mod qoder_commands;

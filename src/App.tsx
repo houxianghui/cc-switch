@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "@/lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 import { useQueryClient } from "@tanstack/react-query";
+import { invalidateMigratedAppCaches } from "@/lib/query/providerMigrationCache";
 import {
   ExternalLink,
   KeyRound,
@@ -99,6 +100,7 @@ import { WindowControls } from "@/components/shell/WindowControls";
 import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
+import { ProviderMigrationDialog } from "@/components/providers/migration/ProviderMigrationDialog";
 import {
   hasOpencodeDefinition,
   isNativeOpencodeConfig,
@@ -384,6 +386,7 @@ function App() {
   const [terminalProvider, setTerminalProvider] = useState<Provider | null>(
     null,
   );
+  const [migrationSource, setMigrationSource] = useState<Provider | null>(null);
   const [envConflicts, setEnvConflicts] = useState<EnvConflict[]>([]);
   const [showEnvBanner, setShowEnvBanner] = useState(false);
 
@@ -1648,6 +1651,10 @@ function App() {
     onDelete: (provider: Provider) =>
       setConfirmAction({ provider, action: "delete" }),
     onDuplicate: handleDuplicateProvider,
+    onMigrate:
+      activeApp === "claude"
+        ? (provider: Provider) => setMigrationSource(provider)
+        : undefined,
     onConfigureUsage: openUsageScriptModal,
     onOpenWebsite: handleOpenWebsite,
     onOpenTerminal:
@@ -2011,6 +2018,33 @@ function App() {
           onSubmit={handleEditProvider}
           isProxyTakeover={isCurrentAppTakeoverActive}
           currentProviderId={currentProviderId}
+        />
+
+        <ProviderMigrationDialog
+          open={migrationSource !== null}
+          sourceId={migrationSource?.id ?? ""}
+          sourceName={migrationSource?.name ?? ""}
+          sourceApiKey={(() => {
+            const env = migrationSource?.settingsConfig?.env as
+              | Record<string, unknown>
+              | undefined;
+            const preferred =
+              migrationSource?.meta?.apiKeyField ?? "ANTHROPIC_AUTH_TOKEN";
+            const value =
+              env?.[preferred] ??
+              env?.ANTHROPIC_AUTH_TOKEN ??
+              env?.ANTHROPIC_API_KEY;
+            return typeof value === "string" ? value : undefined;
+          })()}
+          onOpenChange={(open) => {
+            if (!open) setMigrationSource(null);
+          }}
+          onComplete={(results) => {
+            void invalidateMigratedAppCaches(
+              queryClient,
+              results.map((result) => result.app),
+            );
+          }}
         />
 
         {effectiveUsageProvider && (

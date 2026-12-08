@@ -91,6 +91,7 @@ interface ProviderCardProps {
   onConfigureUsage?: (provider: Provider) => void;
   onOpenWebsite: (url: string) => void;
   onDuplicate?: (provider: Provider) => void;
+  onMigrate?: (provider: Provider) => void;
   onTest?: (provider: Provider) => void;
   onOpenTerminal?: (provider: Provider) => void;
   isTesting?: boolean;
@@ -221,6 +222,7 @@ export function ProviderCard({
   onConfigureUsage,
   onOpenWebsite,
   onDuplicate,
+  onMigrate,
   onTest,
   onOpenTerminal,
   isTesting,
@@ -763,6 +765,14 @@ export function ProviderCard({
               !((appId === "kimi" || appId === "qoder") && isOfficial) &&
               appId !== "codebuddy"
                 ? () => onDuplicate(provider)
+                : undefined
+            }
+            onMigrate={
+              onMigrate &&
+              appId === "claude" &&
+              !isOfficial &&
+              provider.meta?.authBinding?.source !== "managed_account"
+                ? () => onMigrate(provider)
                 : undefined
             }
             onTest={

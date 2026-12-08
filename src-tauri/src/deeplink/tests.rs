@@ -3,7 +3,10 @@
 use super::mcp::parse_mcp_apps;
 use super::parser::parse_deeplink_url;
 use super::prompt::import_prompt_from_deeplink;
-use super::provider::{build_provider_from_request, parse_and_merge_config};
+use super::provider::{
+    ascii_slug, build_provider_from_request, copilot_base_slug, keyed_provider_id,
+    parse_and_merge_config,
+};
 use super::utils::{infer_homepage_from_endpoint, validate_url};
 use super::DeepLinkImportRequest;
 use crate::app_config::McpApps;
@@ -33,6 +36,20 @@ fn build_from_link(app: &str, api_format: Option<&str>) -> crate::provider::Prov
     let request = parse_deeplink_url(&provider_link(app, api_format)).expect("parse link");
     let app_type: AppType = app.parse().expect("app type");
     build_provider_from_request(&app_type, &request).expect("build provider")
+}
+
+#[test]
+fn provider_id_slug_rules_handle_unicode_reserved_and_long_names() {
+    assert_eq!(ascii_slug(" 中文 Name!/x "), "name-x");
+    assert_eq!(ascii_slug("!!!"), "provider");
+
+    let keyed = keyed_provider_id("中文");
+    assert!(keyed.starts_with("provider-"), "{keyed}");
+    assert_eq!(keyed.len(), "provider-".len() + 32);
+
+    let copilot = copilot_base_slug(&"a".repeat(100));
+    assert!(copilot.len() <= 56);
+    assert!(!copilot.ends_with('-'));
 }
 
 fn link_with(app: &str, param: &str, raw_value: &str) -> String {

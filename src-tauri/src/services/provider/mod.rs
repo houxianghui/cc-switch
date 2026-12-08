@@ -8958,7 +8958,10 @@ impl ProviderService {
         )
     }
 
-    fn validate_provider_settings(app_type: &AppType, provider: &Provider) -> Result<(), AppError> {
+    pub(crate) fn validate_provider_settings(
+        app_type: &AppType,
+        provider: &Provider,
+    ) -> Result<(), AppError> {
         if let Some(raw) = provider
             .meta
             .as_ref()

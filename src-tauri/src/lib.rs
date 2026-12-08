@@ -56,6 +56,7 @@ mod prompt;
 mod prompt_files;
 mod provider;
 mod provider_kind;
+pub mod provider_migration;
 mod proxy;
 mod qoder_accounts;
 pub mod qoder_config;
@@ -97,6 +98,7 @@ pub use provider::{Provider, ProviderMeta};
 pub use schedule_rules::SwitchSource;
 #[doc(hidden)]
 pub use services::provider::claude_direct::settle_claude_tombstones;
+pub use services::provider_migration as provider_migration_service;
 pub use services::{
     profile::{ProfilePayload, ProfileScope, ProfileService, NO_ACTIVE_PROMPT},
     provider::{
@@ -1677,6 +1679,8 @@ pub fn run() {
             commands::get_unreadable_providers,
             commands::get_current_provider,
             commands::add_provider,
+            commands::previewProviderMigration,
+            commands::commitProviderMigration,
             commands::update_provider,
             commands::get_provider_editor_view,
             commands::delete_provider,

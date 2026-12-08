@@ -44,6 +44,32 @@ describe("ProviderCardActions — mode items in the more menu", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the cross-app migration action and calls onMigrate", async () => {
+    const user = userEvent.setup();
+    const onMigrate = vi.fn();
+    render(
+      <ProviderCardActions
+        providerName="Claude Source"
+        presentation={{ buttons: [], chips: [], menuItems: [] }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onDuplicate={vi.fn()}
+        onMigrate={onMigrate}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "providerCard.action.more" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", {
+        name: "providerMigration.entry",
+      }),
+    );
+
+    expect(onMigrate).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a disabled one listed with its reason", async () => {
     const onSelect = vi.fn();
     const { user, menu } = await openMenu({

@@ -106,38 +106,7 @@ pub fn import_provider_from_deeplink(
     // Build provider configuration based on app type
     let mut provider = build_provider_from_request(&app_type, &merged_request)?;
 
-    provider.id = if matches!(app_type, AppType::Copilot) {
-        copilot_link_provider_id(state, &name)?
-    } else if matches!(
-        app_type,
-        AppType::OpenCode
-            | AppType::Mcode
-            | AppType::Kimi
-            | AppType::Dsh
-            | AppType::Omp
-            | AppType::ZCode
-            | AppType::Qoder
-    ) {
-        // Display names may be Unicode, but these apps' native keys must pass their slug rules
-        // (DeepSeek Harness only takes lowercase hyphenated ids, MCode ASCII letters and digits,
-        // ZCode `[A-Za-z0-9:_-]`).
-        let slug = name
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join("-")
-            .to_ascii_lowercase();
-        let slug = if slug.is_empty() { "provider" } else { &slug };
-        format!("{slug}-{}", uuid::Uuid::new_v4().simple())
-    } else {
-        let timestamp = chrono::Utc::now().timestamp_millis();
-        let sanitized_name = name
-            .chars()
-            .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
-            .collect::<String>()
-            .to_lowercase();
-        format!("{sanitized_name}-{timestamp}")
-    };
+    provider.id = generate_provider_id(state, &app_type, &name)?;
 
     if matches!(app_type, AppType::Kimi) {
         namespace_kimi_models(&mut provider.settings_config, &provider.id);
@@ -189,23 +158,64 @@ pub fn import_provider_from_deeplink(
     Ok(provider_id)
 }
 
-/// Copilot CLI 的卡片 id 就是 `/model` 里 `<id>/<模型>` 的前缀，用户看得见：取名字的
-/// ASCII slug（`deepseek`），和库里或 providers.json 里已有的撞了就加 `-2`、`-3`…
-fn copilot_link_provider_id(state: &AppState, name: &str) -> Result<String, AppError> {
+pub(crate) fn ascii_slug(name: &str) -> String {
     let slug = name
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("-")
         .to_ascii_lowercase();
-    let mut slug = if slug.is_empty() {
+    if slug.is_empty() {
         "provider".to_string()
     } else {
         slug
-    };
-    // 给 `-NN` 后缀留位置，整体不超过卡片 id 的 64 字符上限。
+    }
+}
+
+pub(crate) fn keyed_provider_id(name: &str) -> String {
+    format!("{}-{}", ascii_slug(name), uuid::Uuid::new_v4().simple())
+}
+
+pub(crate) fn copilot_base_slug(name: &str) -> String {
+    let mut slug = ascii_slug(name);
     slug.truncate(56);
-    let slug = slug.trim_end_matches('-').to_string();
+    slug.trim_end_matches('-').to_string()
+}
+
+pub(crate) fn generate_provider_id(
+    state: &AppState,
+    app_type: &AppType,
+    name: &str,
+) -> Result<String, AppError> {
+    if *app_type == AppType::Copilot {
+        return copilot_link_provider_id(state, name);
+    }
+    if matches!(
+        app_type,
+        AppType::OpenCode
+            | AppType::Mcode
+            | AppType::Kimi
+            | AppType::Dsh
+            | AppType::Omp
+            | AppType::ZCode
+            | AppType::Qoder
+    ) {
+        return Ok(keyed_provider_id(name));
+    }
+
+    let timestamp = chrono::Utc::now().timestamp_millis();
+    let sanitized_name = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
+        .collect::<String>()
+        .to_lowercase();
+    Ok(format!("{sanitized_name}-{timestamp}"))
+}
+
+/// Copilot CLI 的卡片 id 就是 `/model` 里 `<id>/<模型>` 的前缀，用户看得见：取名字的
+/// ASCII slug（`deepseek`），和库里或 providers.json 里已有的撞了就加 `-2`、`-3`…
+fn copilot_link_provider_id(state: &AppState, name: &str) -> Result<String, AppError> {
+    let slug = copilot_base_slug(name);
     let taken = |id: &str| -> Result<bool, AppError> {
         Ok(state.db.provider_exists(id, &AppType::Copilot)?
             || crate::copilot_config::provider_key_exists(id)?)
@@ -1335,7 +1345,7 @@ fn build_qoder_settings(
 
 /// Kimi Code 的模型表是全局的，键和别家供应商撞了写入会被拒，所以键写成 `<供应商 id>/<模型>`，
 /// 和预设一致。
-fn namespace_kimi_models(settings: &mut serde_json::Value, id: &str) {
+pub(crate) fn namespace_kimi_models(settings: &mut serde_json::Value, id: &str) {
     if let Some(models) = settings
         .get_mut("models")
         .and_then(serde_json::Value::as_object_mut)
