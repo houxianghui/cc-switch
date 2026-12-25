@@ -2,7 +2,7 @@ use cc_switch_lib::provider_migration::{
     MigrationPlanStatus, MigrationRequest, MigrationTargetInput,
 };
 use cc_switch_lib::provider_migration_service::{commit, preview};
-use cc_switch_lib::{AppType, Provider};
+use cc_switch_lib::{update_settings, AppSettings, AppType, Provider, WorkBuddyEdition};
 use serde_json::{json, Value};
 use std::fs;
 
@@ -132,6 +132,11 @@ fn workbuddy_and_codebuddy_model_conflicts_block_without_overwriting() {
     reset_test_fs();
     let state = create_test_state().unwrap();
     seed_source(&state);
+    update_settings(AppSettings {
+        workbuddy_edition: Some(WorkBuddyEdition::Cn),
+        ..Default::default()
+    })
+    .unwrap();
 
     let workbuddy_dir = ensure_test_home().join(".workbuddy");
     fs::create_dir_all(&workbuddy_dir).unwrap();
