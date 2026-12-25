@@ -38,8 +38,12 @@ export interface SwitchResult {
   codexHistorySplit?: CodexHistorySplitHint;
 }
 
-/** Mirrors `services::provider::DeleteOutcome` (serialized as-is, snake_case). */
-export interface DeleteOutcome {
+export interface ProviderMutationResult {
+  clientConfigChanged: boolean;
+}
+
+/** Mirrors `services::provider::DeleteOutcome`. */
+export interface DeleteOutcome extends ProviderMutationResult {
   /** Schedule rules that pointed at the provider and were cascade-deleted with it. */
   cascaded_rule_count: number;
 }
@@ -120,7 +124,7 @@ export const providersApi = {
     appId: AppId,
     addToLive?: boolean,
     editorSave?: ProviderEditorSave,
-  ): Promise<boolean> {
+  ): Promise<ProviderMutationResult> {
     return await invoke("add_provider", {
       provider,
       app: appId,
@@ -134,7 +138,7 @@ export const providersApi = {
     appId: AppId,
     originalId?: string,
     editorSave?: ProviderEditorSave,
-  ): Promise<boolean> {
+  ): Promise<ProviderMutationResult> {
     return await invoke("update_provider", {
       provider,
       app: appId,
@@ -172,7 +176,7 @@ export const providersApi = {
     return await invoke("get_unreadable_providers", { app: appId });
   },
 
-  /** Kimi「添加」：写进 config.toml 但不改默认模型（「切换」才改） */
+  /** 将供应商写入对应应用的 live 配置而不改默认模型（kimi、copilot、qoder：「添加」走这里，「切换」走 switch） */
   async addToLiveConfig(id: string, appId: AppId): Promise<boolean> {
     return await invoke("add_provider_to_live_config", { id, app: appId });
   },
@@ -229,6 +233,15 @@ export const providersApi = {
   ): Promise<UnlistenFn> {
     return await listen("provider-switched", (event) => {
       const payload = event.payload as ProviderSwitchEvent;
+      handler(payload);
+    });
+  },
+
+  async onOfficialCardsUpdated(
+    handler: (event: { appType: AppId }) => void,
+  ): Promise<UnlistenFn> {
+    return await listen("official-account-cards-updated", (event) => {
+      const payload = event.payload as { appType: AppId };
       handler(payload);
     });
   },

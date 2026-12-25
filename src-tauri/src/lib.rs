@@ -19,6 +19,7 @@ mod copilot_config;
 mod copilot_vscode;
 mod database;
 mod deeplink;
+mod desktop_app;
 mod dsh_config;
 mod error;
 #[cfg(test)]
@@ -39,8 +40,12 @@ mod linux_fix;
 #[cfg(target_os = "linux")]
 mod linux_rendering;
 #[cfg(target_os = "linux")]
+mod linux_rpm_update;
+#[cfg(target_os = "linux")]
 mod linux_window_geometry;
 pub mod live;
+#[cfg(target_os = "macos")]
+mod macos_tray_menu;
 #[cfg(target_os = "macos")]
 mod macos_tray_window;
 mod mcode_config;
@@ -105,7 +110,7 @@ pub use services::{
     skill::{migrate_skills_to_ssot, ImportSkillSelection},
     ConfigService, McpService, PromptService, ProviderService, SkillService,
 };
-pub use settings::{update_settings, AppSettings};
+pub use settings::{update_settings, AppSettings, WorkBuddyEdition};
 pub use store::AppState;
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -602,9 +607,15 @@ pub fn run() {
         .setup(|app| {
             let _ = rustls::crypto::ring::default_provider().install_default();
 
+            #[cfg(unix)]
+            crate::config::ensure_private_default_app_config_dir(
+                &crate::config::get_default_app_config_dir(),
+            )?;
+
             // 预先刷新 Store 覆盖配置，确保后续路径读取正确（日志/数据库等）
             app_store::refresh_app_config_dir_override(app.handle());
-            panic_hook::init_app_config_dir(crate::config::get_app_config_dir());
+            let app_config_dir = crate::config::get_app_config_dir();
+            panic_hook::init_app_config_dir(app_config_dir);
 
             // 初始化日志（输出到 <app_config_dir>/logs/cc-switch.log）
             {
@@ -875,7 +886,7 @@ pub fn run() {
                 Err(e) => log::warn!("✗ Failed to read skills migration flag: {e}"),
             }
 
-            // 1.5. 自动导入 live 配置 + seed 官方预设供应商（Claude / Codex / Gemini）
+            // 1.5. 自动导入 live 配置 + seed 官方预设供应商（Claude / Claude Desktop / Codex / Gemini / Grok Build）
             //
             // 先 import 后 seed 是有意为之：先把用户手动配置的 settings.json / auth.json / .env
             // 落成 "default" provider 设为 current，再追加官方预设（is_current=false）。
@@ -1023,6 +1034,15 @@ pub fn run() {
             // 字段只由前端在用户点击"我知道了"时 save_settings 回写，语义是"用户显式确认过"。
             if !first_run_already_confirmed && fresh_install_at_startup {
                 log::info!("✓ First-run welcome notice pending");
+            }
+
+            // 尚未手动选过 WorkBuddy 版本且本机只安装了其中一版时，自动固定为该版本，
+            // 避免非中文界面的老用户升级后按默认语言规则被切到另一版。
+            if let Some(edition) = crate::workbuddy_config::init_edition_from_installed() {
+                log::info!(
+                    "✓ Detected installed WorkBuddy edition: {}",
+                    edition.display_name()
+                );
             }
 
             // 1.6. 自动同步累加模式应用的原生 providers 到数据库
@@ -1198,8 +1218,8 @@ pub fn run() {
             {
                 #[cfg(target_os = "linux")]
                 {
-                    // Use Tauri's path API to get correct path (includes app identifier)
-                    // tauri-plugin-deep-link writes to: ~/.local/share/com.ccswitch.desktop/applications/cc-switch-handler.desktop
+                    // Use Tauri's path API: on Linux data_dir() is $XDG_DATA_HOME or ~/.local/share
+                    // tauri-plugin-deep-link writes to: ~/.local/share/applications/cc-switch-handler.desktop
                     // Only register if .desktop file doesn't exist to avoid overwriting user customizations
                     let should_register = app
                         .path()
@@ -1304,6 +1324,8 @@ pub fn run() {
             }
 
             let _tray = tray_builder.build(app)?;
+            #[cfg(target_os = "macos")]
+            macos_tray_menu::install(&_tray);
             #[cfg(target_os = "windows")]
             tray_compat::install(app.handle());
             crate::services::auto_sync::start_worker::<
@@ -1316,6 +1338,7 @@ pub fn run() {
 
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
             app.manage(app_state);
+            app.manage(services::desktop_app::DesktopApps::default());
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
             app.manage(commands::QoderAuthState::default());
 
@@ -1534,10 +1557,34 @@ pub fn run() {
                 }
                 // 启动流程走完：托盘这时才开始报「路由服务没在运行」，并记下退回直连的应用。
                 crate::tray::mark_startup_settled(&app_handle);
+                // AGY 读不了链接进 skills 目录的技能（Windows 扫描时跳过，agy 1.5.29 起读文件被拦），
+                // 后台把旧版本建的链接修复为真实目录。
+                {
+                    let db_for_agy_skills = state.db.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        match crate::services::SkillService::repair_agy_skill_links(
+                            &db_for_agy_skills,
+                        ) {
+                            Ok(count) if count > 0 => {
+                                log::info!("✓ AGY Skill 链接自愈完成，共修复 {count} 个");
+                            }
+                            Ok(_) => {}
+                            Err(e) => log::warn!("AGY Skill 链接自愈失败: {e}"),
+                        }
+                    });
+                }
                 // Codex 官方做路由、发布了 Stack 模型时，官方模型列表过期就在后台刷新。
                 crate::services::provider::codex_official_models::start_background_checks(
                     state.inner().clone(),
                 );
+                // 为本机已保存的官方账号补齐卡片，保留其他设备同步来的卡片配置。
+                let sync_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::commands::official_cards_sync::sync_all_official_account_cards_on_startup(
+                        &sync_handle,
+                    )
+                    .await;
+                });
 
                 // Backup and log maintenance can hold the database lock for a
                 // long time. Keep disk work off both the UI and async workers.
@@ -1582,10 +1629,15 @@ pub fn run() {
                                     log::warn!("Usage cost startup backfill failed: {error}");
                                 }
                             }
-                            if !crate::settings::get_settings().session_auto_sync_enabled {
-                                return crate::services::session_usage::SessionSyncResult::default();
-                            }
-                            crate::services::session_usage::sync_all_unlocked(&db)
+                            let result = if crate::settings::get_settings().session_auto_sync_enabled {
+                                crate::services::session_usage::sync_all_unlocked(&db)
+                            } else {
+                                crate::services::session_usage::SessionSyncResult::default()
+                            };
+                            // 仅在低频后台定时同步与启动回填结束后回收 SQLite 页缓存，
+                            // 不影响前台用量页高频自动刷新的热缓存。
+                            db.shrink_memory();
+                            result
                         });
                         match task.await {
                             Ok(result) if !result.errors.is_empty() => {
@@ -1632,14 +1684,16 @@ pub fn run() {
                 // 放在装饰设置之后，按最终的窗口外框计算。
                 #[cfg(not(target_os = "linux"))]
                 window_fit::fit_to_work_area(&window);
-                // 上次退出时在轻量模式：照旧只留托盘。由深链接冷启动的要给用户看导入对话框，正常启动。
+                // 上次退出时在轻量模式 / 开了静默启动：照旧只留托盘。由深链接冷启动的要给用户看
+                // 导入对话框，两种都按正常启动处理：上面 get_current 已经显示过窗口，在 Windows /
+                // Linux 上是同步显示的，这里再 hide 就会把导入对话框藏起来。
                 if settings.lightweight_mode && !startup_deeplink {
                     if let Err(e) = crate::lightweight::enter_lightweight_mode(app.handle()) {
                         log::error!("启动时恢复轻量模式失败: {e}");
                     } else {
                         log::info!("上次退出时在轻量模式，启动后已恢复");
                     }
-                } else if settings.silent_startup {
+                } else if settings.silent_startup && !startup_deeplink {
                     // 静默启动模式：保持窗口隐藏
                     if window.hide().is_ok() {
                         let _ = window.emit("main-window-visibility-changed", ());
@@ -1669,7 +1723,6 @@ pub fn run() {
                 }
             }
 
-
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1686,13 +1739,18 @@ pub fn run() {
             commands::import_default_config,
             commands::get_claude_desktop_status,
             commands::get_agy_desktop_status,
+            commands::get_dsh_desktop_status,
+            commands::get_opencode_desktop_status,
+            commands::get_agy_admin_gateway_path,
             commands::get_claude_desktop_default_routes,
             commands::import_claude_desktop_providers_from_claude,
             commands::ensure_claude_desktop_official_provider,
             commands::ensure_grokbuild_official_provider,
             commands::get_config_status,
+            commands::is_desktop_app_installed,
+            commands::get_desktop_app_status,
+            commands::restart_desktop_app,
             commands::get_config_dir,
-            commands::open_config_folder,
             commands::pick_directory,
             commands::open_external,
             commands::get_init_error,
@@ -1739,7 +1797,6 @@ pub fn run() {
             commands::apply_claude_plugin_config,
             commands::apply_claude_onboarding_skip,
             commands::clear_claude_onboarding_skip,
-            // Claude MCP management
             // usage query
             commands::queryProviderUsage,
             commands::testUsageScript,
@@ -1751,9 +1808,9 @@ pub fn run() {
             commands::get_xai_oauth_quota,
             commands::get_coding_plan_quota,
             commands::get_balance,
-            // New MCP via config.json (SSOT)
-            // Unified MCP management
+            // Unified MCP management (SQLite SSOT)
             commands::get_mcp_servers,
+            commands::scan_unmanaged_mcp_servers,
             commands::get_unreadable_mcp_servers,
             commands::start_mcp_connectivity_checks,
             commands::cancel_mcp_connectivity_checks,
@@ -1770,6 +1827,7 @@ pub fn run() {
             commands::import_prompt_from_file,
             commands::get_current_prompt_file_content,
             commands::get_prompt_file_location,
+            commands::open_prompt_folder,
             commands::get_pi_prompt_file,
             commands::replace_pi_prompt_file,
             commands::delete_pi_prompt_file,
@@ -1856,6 +1914,8 @@ pub fn run() {
             commands::delete_skill_backup,
             commands::install_skill_unified,
             commands::uninstall_skill_unified,
+            commands::get_missing_skills,
+            commands::remove_missing_skills,
             commands::restore_skill_backup,
             commands::toggle_skill_app,
             commands::scan_unmanaged_skills,
@@ -1870,7 +1930,7 @@ pub fn run() {
             commands::open_cc_switch_skills_dir,
             commands::open_skill_dir,
             commands::search_skills_sh,
-            // Skill management (legacy API compatibility)
+            // Skill repository / token / ZIP management
             commands::get_skill_repos,
             commands::add_skill_repo,
             commands::remove_skill_repo,
@@ -1909,6 +1969,7 @@ pub fn run() {
             commands::set_pricing_model_source,
             commands::get_proxy_stack,
             commands::set_proxy_stack_member,
+            commands::set_proxy_stack_role_bindings,
             commands::adopt_codex_stack_catalog,
             commands::restart_codex_app_server_daemon,
             commands::acknowledge_codex_stale_clients,
@@ -1932,12 +1993,12 @@ pub fn run() {
             commands::get_request_detail,
             commands::get_model_pricing,
             commands::update_model_pricing,
-            commands::update_model_pricing_batch,
             commands::delete_model_pricing,
             commands::get_models_dev_sync_config,
             commands::save_models_dev_sync_config,
             commands::record_models_dev_sync_result,
             commands::fetch_models_dev,
+            commands::fetch_modelinfo_dev,
             // Session usage sync
             commands::sync_session_usage,
             commands::rebuild_codex_usage,
@@ -1962,9 +2023,16 @@ pub fn run() {
             commands::launch_session_terminal,
             commands::get_tool_versions,
             commands::run_tool_lifecycle_action,
+            commands::get_install_manager_availability,
             commands::prepare_tool_uninstall,
             commands::probe_tool_installations,
             commands::list_tool_installations,
+            commands::get_tool_installation_reports,
+            commands::get_preferred_tool_installation,
+            commands::set_preferred_tool_installation,
+            commands::get_tool_installation_updates,
+            commands::get_official_claude_desktop_installation,
+            commands::get_official_workbuddy_installation,
             // Provider terminal
             commands::open_provider_terminal,
             // Universal Provider management
@@ -2142,7 +2210,7 @@ pub fn run() {
                 // 进程直接退出时 Tauri 运行时不走正常 Drop 流程，
                 // 不会向 Windows Shell 发送 NIM_DELETE，导致已退出的进程
                 // 注册的图标仍残留在系统托盘（鼠标悬停 Shell 才会重绘发现进程已死）。
-                // macOS 上不移除（会删掉菜单栏位置），见函数注释。
+                // 只在 Windows 上移除，见函数注释。
                 remove_tray_icon_before_exit(&app_handle);
                 log::info!("清理完成，退出应用");
 
@@ -2249,19 +2317,24 @@ fn cleanup_before_system_exit(app_handle: &tauri::AppHandle) {
 ///
 /// 通过 `set_visible(false)` 走 `WM_USER_HIDE_TRAYICON` 消息路径，
 /// 触发 tray-icon 内部的 `remove_tray_icon` → `Shell_NotifyIconW(NIM_DELETE)`，
-/// 在进程结束前干净地把图标摘掉。Linux 上 `set_visible(false)` 也是
-/// 正常的隐藏/移除语义，作为兜底也安全。
+/// 在进程结束前干净地把图标摘掉。
 ///
-/// macOS 上什么都不做：`set_visible(false)` 在那里是 `removeStatusItem`，系统会连带删掉
+/// 只有 Windows 需要这样做，macOS 和 Linux 上什么都不做，进程结束后系统会自己收掉图标。
+///
+/// macOS：`set_visible(false)` 在那里是 `removeStatusItem`，系统会连带删掉
 /// 用户⌘拖好的菜单栏位置（应用 defaults 里的 `NSStatusItem Preferred Position Item-0`），
 /// 下次启动图标回到默认位置，Hidden Bar 这类整理工具的分组也跟着失效。不移除直接结束进程，
 /// 系统随进程一起收掉图标，位置留着（macOS 27 实测）。⌘Q 那条路本来就不丢位置。
+///
+/// Linux：`set_visible(false)` 只是发一个 `NewStatus` 信号，图标在 D-Bus 连接断开时由托盘宿主
+/// 移除。收到信号的宿主会回头读属性，而重启时进程紧接着就退出：Mint 22 的 xapp-sn-watcher
+/// 读到一半对方掉线会访问已释放的内存而崩溃，所有应用的托盘图标一起消失（#10367）。
 pub(crate) fn remove_tray_icon_before_exit(app_handle: &tauri::AppHandle) {
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = app_handle;
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     if let Some(tray) = app_handle.tray_by_id(tray::TRAY_ID) {
         if let Err(e) = tray.set_visible(false) {
             log::warn!("退出时移除托盘图标失败: {e}");
@@ -2589,7 +2662,7 @@ fn checkpoint_before_restart(app_handle: &tauri::AppHandle) {
 /// 有意不调 `AppHandle::cleanup_before_exit()`：它会在调用线程上 Drop 托盘
 /// 图标，而 macOS 的 NSStatusItem 操作要求主线程；`set_visible(false)` 走
 /// `run_item_main_thread` 代理，跨线程安全（见 `remove_tray_icon_before_exit`，
-/// macOS 上它不移除图标，免得重启后菜单栏位置丢失）。
+/// 它只在 Windows 上移除图标）。
 pub fn restart_process(app_handle: &tauri::AppHandle) -> ! {
     checkpoint_before_restart(app_handle);
     remove_tray_icon_before_exit(app_handle);

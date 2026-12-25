@@ -24,7 +24,7 @@ export function ProviderSelect({ app, value, onChange }: Props) {
       value={value ?? "__none__"}
       onValueChange={(v) => onChange(v === "__none__" ? null : v)}
     >
-      <SelectTrigger>
+      <SelectTrigger aria-label={t("schedule.provider")}>
         <SelectValue placeholder={t("schedule.provider")} />
       </SelectTrigger>
       <SelectContent>
