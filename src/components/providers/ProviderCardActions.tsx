@@ -2,6 +2,7 @@ import type * as React from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
+  ArrowRightLeft,
   ArrowUp,
   ChevronRight,
   CircleDot,
@@ -70,6 +71,7 @@ interface ProviderCardActionsProps {
   onEdit: () => void;
   onDelete: () => void;
   onDuplicate?: () => void;
+  onMigrate?: () => void;
   onTest?: () => void;
   isTesting?: boolean;
   onConfigureUsage?: () => void;
@@ -92,6 +94,7 @@ export function ProviderCardActions({
   onEdit,
   onDelete,
   onDuplicate,
+  onMigrate,
   onTest,
   isTesting,
   onConfigureUsage,
@@ -216,6 +219,12 @@ export function ProviderCardActions({
               {t("provider.duplicate")}
             </DropdownMenuItem>
           )}
+          {onMigrate && (
+            <DropdownMenuItem onSelect={onMigrate}>
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              {t("providerMigration.entry")}
+            </DropdownMenuItem>
+          )}
           {onTest && (
             <DropdownMenuItem disabled={isTesting} onSelect={onTest}>
               {isTesting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -227,7 +236,7 @@ export function ProviderCardActions({
               {t("provider.configureUsage")}
             </DropdownMenuItem>
           )}
-          {(onDuplicate || onTest || onConfigureUsage) && (
+          {(onDuplicate || onMigrate || onTest || onConfigureUsage) && (
             <DropdownMenuSeparator />
           )}
           <DropdownMenuItem
